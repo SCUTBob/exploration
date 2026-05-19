@@ -1,0 +1,15 @@
+grid_map_node:
+  ros__parameters:
+      detection_range: 5.0
+      resolution: 0.1
+      global_x_upper: 24.5
+      global_y_upper: 24.5
+      global_x_lower: -24.5
+      global_y_lower: -24.5
+      p_hit: 0.79
+      p_miss: 0.35
+      p_min: 0.12
+      p_max: 0.90
+      p_occ: 0.80
+      state_estimation_topic: "/odom"
+      point_cloud_topic: "/point_cloud"
