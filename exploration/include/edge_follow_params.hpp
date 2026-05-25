@@ -25,7 +25,7 @@ struct PlanEdgeFollowParams
     bool use_terrain_analysis_ = false;
     bool check_obstacle_ = true;
     bool check_rot_obstacle_ = true;
-    double adjacent_range_ = 1.0;
+    double adjacent_range_ = 2.0;
     double obstacle_height_thre_ = 0.2;
     double ground_height_thre_ = 0.1;
     double cost_height_thre_ = 0.1;
@@ -33,7 +33,7 @@ struct PlanEdgeFollowParams
     bool use_cost_ = false;
     const int laser_cloud_stack_num_ = 1;
     int laser_cloud_count_ = 0;
-    int point_per_path_thre_ = 2;
+    int point_per_path_thre_ = 1;
     double min_rel_z_ = -0.5;
     double max_rel_z_ = 0.25;
     double max_speed_ = 1.0;
@@ -56,8 +56,8 @@ struct PlanEdgeFollowParams
 
 
     //路径相关
-    static constexpr int path_num_ = 343; //路径的个数
-    static constexpr int group_num_ = 7;
+    static constexpr int path_num_ = 361;//343 //路径的个数
+    static constexpr int group_num_ = 19;//7
     float grid_voxel_size_ = 0.02;
     float search_radius_ = 0.45;//搜索半径
     float grid_voxel_offset_x_ = 2;//网格x偏移
@@ -70,17 +70,16 @@ struct PlanEdgeFollowParams
     std::vector<Point2f> planner_cloud_crop_;
     std::vector<std::vector<Point2f>> start_paths_ = std::vector<std::vector<Point2f>>(group_num_);
 
-    #if PLOTPATHSET == 1
     std::vector<std::vector<Point2f>> paths_ = std::vector<std::vector<Point2f>>(path_num_);
     std::vector<Point2f> free_paths_;
-    #endif
 
 
     int path_list_[path_num_] = {0};
     float end_dir_path_list_[path_num_] = {0};
-    int clear_path_list_[36 * path_num_] = {0};
-    float path_penalty_list_[36 * path_num_] = {0};
-    float clear_path_per_group_score_[36 * group_num_] = {0};
+    int clear_path_list_[5 * path_num_] = {0};
+    float path_penalty_list_[5 * path_num_] = {0};
+    float clear_path_per_group_score_[5 * group_num_] = {0};
+    float clear_path_score_[5 * path_num_] = {0};
     std::vector<int> correspondences[grid_voxel_num_];
 
 

@@ -41,7 +41,7 @@ def load_ply_data(filename):
 # ============================================================
 
 # 文件名
-filename = "/home/orbbec/autonomous_exploration_development_environment/src/local_planner/paths/startPaths.ply"
+filename = "/home/orbbec/IsaacSim-ros_workspaces/humble_ws/src/navigation/exploration/path/startPaths.ply"
 
 try:
     # 加载数据
