@@ -26,41 +26,6 @@ voxel_num_y = 201
 # 保存 ply
 # ============================================================
 
-# def save_ply(filename, data, property_names):
-#     """
-#     data shape:
-#         (N, dim)
-#     """
-
-#     with open(filename, 'w') as f:
-
-#         f.write("ply\n")
-#         f.write("format ascii 1.0\n")
-#         f.write(f"element vertex {len(data)}\n")
-
-#         for p in property_names:
-
-#             if "id" in p:
-#                 f.write(f"property int {p}\n")
-#             else:
-#                 f.write(f"property float {p}\n")
-
-#         f.write("end_header\n")
-
-#         for row in data:
-
-#             line = ""
-
-#             for val in row:
-
-#                 if isinstance(val, (int, np.integer)):
-#                     line += f"{int(val)} "
-#                 else:
-#                     line += f"{float(val):.6f} "
-
-#             f.write(line.strip() + "\n")
-
-
 def save_ply(filename, data, property_names):
 
     with open(filename, 'w') as f:

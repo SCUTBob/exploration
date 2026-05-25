@@ -39,6 +39,8 @@
 #include "plan_edge_follow.hpp"
 #include "tf2_ros/transform_listener.h"
 #include "tf2_sensor_msgs/tf2_sensor_msgs.hpp"
+#include "std_msgs/msg/int8.hpp"
+#include <random>
 /*
     1. 订阅点云信息并做过滤
     2. 订阅odom信息
@@ -60,10 +62,13 @@ class LocalPlanner {
   void pub_local_path();
   void plan();
   void pub_path();
-  //   void pub_obs();
+  void pub_path(Eigen::Vector3d local_odom_pos);
+
+  void pub_obs();
   void pub_res(Eigen::Vector3d local_odom_pos);
   void pub_odom_res(Eigen::Vector3d local_odom_pos);
   void pub_goal();
+  void pub_stop();
 
   ~LocalPlanner() = default;
 
@@ -73,7 +78,7 @@ class LocalPlanner {
 
   // String
   std::string sub_state_estimation_topic_{"/odom"};
-  std::string sub_point_cloud_topic_{"/point_cloud"};
+  std::string sub_point_cloud_topic_{"/point_cloud"};//point_cloud
   rclcpp::Node::SharedPtr nh_;
   //ROS timer
   rclcpp::TimerBase::SharedPtr planner_timer_;
@@ -95,6 +100,7 @@ class LocalPlanner {
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pub_local_path_;
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pub_odom_path_;
   rclcpp::Publisher<geometry_msgs::msg::PointStamped>::SharedPtr pub_static_goal_;
+  rclcpp::Publisher<std_msgs::msg::Int8>::SharedPtr pub_stop_signal_;
 
   //tf2
   std::shared_ptr<tf2_ros::Buffer> tf_buffer_;
@@ -106,5 +112,6 @@ class LocalPlanner {
   nav_msgs::msg::Path global_path_;
   bool has_global_path_{false};
   std::mutex odom_mutex_;
-
+  float end_x_;
+  float end_y_;
 };
