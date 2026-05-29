@@ -21,8 +21,7 @@ class Grid {
                 const Eigen::Vector3d& resolution = Eigen::Vector3d(1, 1, 1),
                 int dimension = 3) {
 
-    origin_ =
-        origin;  //origin_ 是网格在世界坐标系中的锚点，定义了子索引 (0, 0, 0) 对应的空间位置
+    origin_ = origin;  //origin_ 是网格在世界坐标系中的锚点，定义了子索引 (0, 0, 0) 对应的空间位置
     size_ = size;
     resolution_ = resolution;
     dimension_ = dimension;

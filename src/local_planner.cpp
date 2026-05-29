@@ -16,19 +16,20 @@ LocalPlanner::LocalPlanner(rclcpp::Node::SharedPtr nh) {
   pub_local_path_ = nh_->create_publisher<nav_msgs::msg::Path>("/local_path", 1);
   pub_goal_ = nh_->create_publisher<sensor_msgs::msg::PointCloud2>("/goal", 1);
   pub_static_goal_ = nh_->create_publisher<geometry_msgs::msg::PointStamped>("/goal_point", 1);
+  pub_stop_signal_ = nh_->create_publisher<std_msgs::msg::Int8>("/stop",1);
   state_estimation_sub_ = nh_->create_subscription<nav_msgs::msg::Odometry>(
       sub_state_estimation_topic_, 5,
       std::bind(&LocalPlanner::StateEstimationCallback, this,
                 std::placeholders::_1));
   point_cloud_sub_ = nh_->create_subscription<sensor_msgs::msg::PointCloud2>(
-      sub_point_cloud_topic_, 5,
+      sub_point_cloud_topic_, 1,
       std::bind(&LocalPlanner::PointCloudCallback, this,
                 std::placeholders::_1));
 
-  planner_timer_ = nh_->create_wall_timer(std::chrono::milliseconds(50),
+  planner_timer_ = nh_->create_wall_timer(std::chrono::milliseconds(100),
                                           std::bind(&LocalPlanner::plan, this));
-  // vis_timer_ = nh_->create_wall_timer(std::chrono::milliseconds(500),
-  //                                     std::bind(&LocalPlanner::pub_obs, this));
+  vis_timer_ = nh_->create_wall_timer(std::chrono::milliseconds(45),
+                                      std::bind(&LocalPlanner::pub_obs, this));
   static_goal_sub_ = nh_->create_subscription<geometry_msgs::msg::PoseStamped>(
     "/goal_pose", 1,
     std::bind(&LocalPlanner::StaticgoalHandler, this,
@@ -76,7 +77,7 @@ void LocalPlanner::StateEstimationCallback(
                        state_estimation_msg->pose.pose.position.x,
                        state_estimation_msg->pose.pose.position.y);
 }
-
+#if 1 
 void LocalPlanner::PointCloudCallback(
     const sensor_msgs::msg::PointCloud2::ConstSharedPtr point_cloud_msg) {
   geometry_msgs::msg::TransformStamped transform_stamped;
@@ -110,6 +111,36 @@ void LocalPlanner::PointCloudCallback(
   // std::cout << "point_cloud size:" << point_cloud_.size() << std::endl;
   has_cloud_ = true;
 }
+#else
+void LocalPlanner::PointCloudCallback(
+  const sensor_msgs::msg::PointCloud2::ConstSharedPtr point_cloud_msg) {
+  auto odom = odom_pos_;
+// Convert to PCL format,已经转换到车体坐标系
+pcl::fromROSMsg(*point_cloud_msg, cloud_);
+std::lock_guard<std::mutex> lock(point_cloud_mutex_);
+auto& point_cloud_ = context_data_.plan_edge_follow_params->point_cloud_;
+point_cloud_.clear();  // 清除之前的障碍物点
+for (const auto& point : cloud_) {
+  float dx = point.x - odom[0];
+  float dy = point.y - odom[1];
+  float r_x =  dx * cos(odom[2]) + dy * sin(odom[2]);
+  float r_y = -dx * sin(odom[2]) + dy * cos(odom[2]);
+  // float r_x =  cos(odom[2])*point.x + sin(odom[2])*point.y - odom[0]*cos(odom[2])-odom[1]*sin(odom[2]);
+  // float r_y =  sin(odom[2])*point.x + cos(odom[2])*point.y + odom[0]*sin(odom[2])-odom[1]*cos(odom[2]);
+  float dis = hypot(r_x,r_y);
+  // std::cout << "dis" << dis << std::endl;
+  if (dis<= 2) {
+    PointXYI filtered_point;
+    filtered_point.x = r_x;
+    filtered_point.y = r_y;
+    filtered_point.intensity = 1.0;
+    point_cloud_.push_back(filtered_point);
+  }
+}
+// std::cout << "point_cloud size:" << cloud_.size() << std::endl;
+has_cloud_ = true;
+}
+#endif
 
 void LocalPlanner::GlobalPlanCallback(
     const nav_msgs::msg::Path::ConstSharedPtr path_msgs) {
@@ -142,6 +173,9 @@ void LocalPlanner::GlobalPlanCallback(
     PointXYYAW pose2(pose.pose.position.x, pose.pose.position.y, yaw);
     context_data.global_path.push_back(pose2);
   }
+  end_x_ = context_data.global_path.back().x;
+  end_y_ = context_data.global_path.back().y;
+
   has_global_path_ = true;
 }
 
@@ -157,13 +191,19 @@ void LocalPlanner::plan() {
     pub_goal();
     {
       std::lock_guard<std::mutex> lock(point_cloud_mutex_);
-      PathSelection(context_data_);
+      // PathSelection(context_data_);
+      PathSelection(context_data_,local_odom_pos);
     }
-    pub_path();
-    pub_res(local_odom_pos);
+    if (hypot(end_x_ - local_odom_pos[0],end_y_ - local_odom_pos[1])<0.1)
+    {
+      pub_stop();
+    }
+    // pub_path();
+    // pub_res(local_odom_pos);
     pub_odom_res(local_odom_pos);
+    pub_path(local_odom_pos);
     pub_local_path();
-  
+    
   }
 }
 
@@ -187,9 +227,9 @@ void LocalPlanner::pub_path() {
   pcl::PointCloud<pcl::PointXYZI>::Ptr freePaths(
       new pcl::PointCloud<pcl::PointXYZI>());
   freePaths->clear();
-  for (int i = 0; i < 36 * path_num; i++) {
+  for (int i = 0; i < 5 * path_num; i++) {
     int rotDir = int(i / path_num);
-    float rotAng = (10.0 * rotDir - 180.0) * M_PI / 180;
+    float rotAng = (10.0 * rotDir - 20.0) * M_PI / 180;
     if (clear_path_list[i] < point_per_path_thre) {
       int free_path_length = paths[i % path_num].size();
       for (int j = 0; j < free_path_length; j++) {
@@ -213,7 +253,6 @@ void LocalPlanner::pub_path() {
   //   RCLCPP_WARN(nh_->get_logger(), "pub path! size:");
 }
 #endif
-
 void LocalPlanner::pub_path() {
   int path_num = context_data_.plan_edge_follow_params->path_num_;
   auto& paths = context_data_.plan_edge_follow_params->paths_;
@@ -228,19 +267,19 @@ void LocalPlanner::pub_path() {
   freePaths->clear();
 
   const uint8_t r = 0, g = 255, b = 0;  // 绿色
-  for (int i = 0; i < 36 * path_num; i++) {
+  for (int i = 0; i < 5 * path_num; i++) {
     // 只发布没有被阻挡的路径
     if (clear_path_list[i] >= point_per_path_thre) {
       continue;
     }
-    if (res >= 0) {
-      if (i == res) {
-        continue;
-      }
-    }
+    // if (res >= 0) {
+    //   if (i == res) {
+    //     continue;
+    //   }
+    // }
 
     int rotDir = int(i / path_num);
-    float rotAng = (10.0 * rotDir - 180.0) * M_PI / 180;
+    float rotAng = (10.0 * rotDir - 20.0) * M_PI / 180;
     int freePathLength = paths[i % path_num].size();
 
     for (int j = 0; j < freePathLength; j++) {
@@ -268,12 +307,65 @@ void LocalPlanner::pub_path() {
   pub_path_->publish(freePaths2);
 }
 
+
+void LocalPlanner::pub_path(Eigen::Vector3d local_odom_pos) {
+  int path_num = context_data_.plan_edge_follow_params->path_num_;
+  auto& paths = context_data_.plan_edge_follow_params->paths_;
+  auto path_scale = context_data_.plan_edge_follow_params->path_scale_;
+  auto& clear_path_list =
+      context_data_.plan_edge_follow_params->clear_path_list_;
+  int point_per_path_thre =
+      context_data_.plan_edge_follow_params->point_per_path_thre_;
+  int res = context_data_.plan_edge_follow_params->res_;
+  pcl::PointCloud<pcl::PointXYZRGB>::Ptr freePaths(
+      new pcl::PointCloud<pcl::PointXYZRGB>());
+  freePaths->clear();
+
+  const uint8_t r = 0, g = 255, b = 0;  // 绿色
+  for (int i = 0; i < 5 * path_num; i++) {
+    // 只发布没有被阻挡的路径
+    if (clear_path_list[i] >= point_per_path_thre) {
+      continue;
+    }
+    int rotDir = int(i / path_num);
+    float rotAng = (10.0 * rotDir - 20.0) * M_PI / 180;
+    int idx = int(i%path_num);
+    int freePathLength = paths[idx].size();
+
+    for (int j = 0; j < freePathLength; j++) {
+      auto point = paths[idx][j];
+      float x = path_scale * (cos(rotAng) * point.x - sin(rotAng) * point.y);
+      float y = path_scale * (sin(rotAng) * point.x + cos(rotAng) * point.y);
+
+      pcl::PointXYZRGB freepoint;
+      freepoint.x = local_odom_pos[0] + cos(local_odom_pos[2])*x - sin(local_odom_pos[2])*y;
+      freepoint.y = local_odom_pos[1] + sin(local_odom_pos[2])*x + cos(local_odom_pos[2])*y;
+      freepoint.z = 0.0;
+      freepoint.r = r;
+      freepoint.g = g;
+      freepoint.b = b;
+      freePaths->push_back(freepoint);
+    }
+  }
+
+  sensor_msgs::msg::PointCloud2 freePaths2;
+  pcl::toROSMsg(*freePaths, freePaths2);
+  freePaths2.header.stamp = nh_->get_clock()->now();
+  freePaths2.header.frame_id = "odom";
+  pub_path_->publish(freePaths2);
+}
+
+
+
+
 void LocalPlanner::pub_odom_res(Eigen::Vector3d local_odom_pos)
 {
   std::cout<<"local_odom_pos :" << local_odom_pos[0] <<" "<<local_odom_pos[1]<<" "<<local_odom_pos[2]<<std::endl;
   int group_num = context_data_.plan_edge_follow_params->group_num_;
   auto& start_paths = context_data_.plan_edge_follow_params->start_paths_;
   auto path_scale = context_data_.plan_edge_follow_params->path_scale_;
+  int path_num = context_data_.plan_edge_follow_params->path_num_;
+  auto& paths = context_data_.plan_edge_follow_params->paths_;
 
   int res = context_data_.plan_edge_follow_params->res_;
 
@@ -281,23 +373,20 @@ void LocalPlanner::pub_odom_res(Eigen::Vector3d local_odom_pos)
   local_path.header.stamp = nh_->get_clock()->now();
   local_path.header.frame_id = "odom";
   if (res >= 0) {
-    int rotDir = int(res / group_num);
-    float rotAng = (10.0 * rotDir - 180.0) * M_PI / 180;
-    int selectedid = int(res % group_num);
-    int freePathLength = start_paths[selectedid].size();
+    int rotDir = int(res / path_num);
+    float rotAng = (10.0 * rotDir - 20.0) * M_PI / 180;
+    int id = int(res % path_num);
+    int freePathLength = paths[id].size();
 
     for (int j = 0; j < freePathLength; j++) {
-      auto point = start_paths[selectedid][j];
-      float x = point.x;
-      float y = point.y;
-      point.x = path_scale * (cos(rotAng) * x - sin(rotAng) * y);
-      point.y = path_scale * (sin(rotAng) * x + cos(rotAng) * y);
-
+      auto point = paths[id][j];
+      float x = path_scale * (cos(rotAng) * point.x - sin(rotAng) * point.y);
+      float y = path_scale * (sin(rotAng) * point.x + cos(rotAng) * point.y);
       geometry_msgs::msg::PoseStamped path_point;
       path_point.header.stamp = local_path.header.stamp;
       path_point.header.frame_id = "odom";
-      path_point.pose.position.x = local_odom_pos[0]+ cos(local_odom_pos[2])* point.x - sin(local_odom_pos[2]) * point.y;;
-      path_point.pose.position.y = local_odom_pos[1]+ sin(local_odom_pos[2])* point.x + cos(local_odom_pos[2]) * point.y;
+      path_point.pose.position.x = local_odom_pos[0]+ cos(local_odom_pos[2])* x - sin(local_odom_pos[2]) * y;
+      path_point.pose.position.y = local_odom_pos[1]+ sin(local_odom_pos[2])* x + cos(local_odom_pos[2]) * y;
       path_point.pose.position.z = 0;
 
       local_path.poses.push_back(path_point);
@@ -312,6 +401,7 @@ void LocalPlanner::pub_res(Eigen::Vector3d local_odom_pos) {
   int group_num = context_data_.plan_edge_follow_params->group_num_;
   auto& start_paths = context_data_.plan_edge_follow_params->start_paths_;
   auto path_scale = context_data_.plan_edge_follow_params->path_scale_;
+  auto path_num = context_data_.plan_edge_follow_params->path_num_;
 
   int res = context_data_.plan_edge_follow_params->res_;
 
@@ -321,9 +411,9 @@ void LocalPlanner::pub_res(Eigen::Vector3d local_odom_pos) {
 
   const uint8_t r = 0, g = 0, b = 255;
   if (res >= 0) {
-    int rotDir = int(res / group_num);
-    float rotAng = (10.0 * rotDir - 180.0) * M_PI / 180;
-    int selectedid = int(res % group_num);
+    int rotDir = int(res / path_num);
+    float rotAng = (10.0 * rotDir - 20.0) * M_PI / 180;
+    int selectedid = int(res % path_num);
     int freePathLength = start_paths[selectedid].size();
 
     for (int j = 0; j < freePathLength; j++) {
@@ -352,42 +442,39 @@ void LocalPlanner::pub_res(Eigen::Vector3d local_odom_pos) {
 
 //所发布的轨迹是基于车体坐标系的
 void LocalPlanner::pub_local_path() {
-  int group_num = context_data_.plan_edge_follow_params->group_num_;
-  auto& start_paths = context_data_.plan_edge_follow_params->start_paths_;
+  auto& paths = context_data_.plan_edge_follow_params->paths_;
   auto path_scale = context_data_.plan_edge_follow_params->path_scale_;
-
   int res = context_data_.plan_edge_follow_params->res_;
+  auto path_num = context_data_.plan_edge_follow_params->path_num_;
 
   auto local_path = nav_msgs::msg::Path();
   local_path.header.stamp = nh_->get_clock()->now();
   local_path.header.frame_id = "odom";
   if (res >= 0) {
-    int rotDir = int(res / group_num);
-    float rotAng = (10.0 * rotDir - 180.0) * M_PI / 180;
-    int selectedid = int(res % group_num);
-    int freePathLength = start_paths[selectedid].size();
+    int rotDir = int(res / path_num);
+    int id = int(res%path_num);
+    float rotAng = (10.0 * rotDir - 20.0) * M_PI / 180;
+    int freePathLength = paths[id].size();
+    std::cout << "rotDir:" << rotDir << "rotAng:"<<rotAng<<" freePathLength:"<<freePathLength<<std::endl;
     for (int j = 0; j < freePathLength; j++) {
-      auto point = start_paths[selectedid][j];
-      float x = point.x;
-      float y = point.y;
-      point.x = path_scale * (cos(rotAng) * x - sin(rotAng) * y);
-      point.y = path_scale * (sin(rotAng) * x + cos(rotAng) * y);
-
+      auto point = paths[id][j];
+      float x =path_scale * (cos(rotAng) * point.x - sin(rotAng) * point.y);
+      float y = path_scale * (sin(rotAng) * point.x + cos(rotAng) * point.y);
       geometry_msgs::msg::PoseStamped path_point;
       path_point.header.stamp = local_path.header.stamp;
       path_point.header.frame_id = "odom";
-      path_point.pose.position.x = point.x;
-      path_point.pose.position.y = point.y;
+      path_point.pose.position.x = x;
+      path_point.pose.position.y = y;
       path_point.pose.position.z = 0;
-
       local_path.poses.push_back(path_point);
+      // std::cout<<"x:" << x <<" y:"<<y<<std::endl;
     }
   }
 
   pub_local_path_->publish(local_path);
 }
 
-#if 0 
+#if 1
 void LocalPlanner::pub_obs() {
   auto& cloud = context_data_.plan_edge_follow_params->point_cloud_;
   pcl::PointCloud<pcl::PointXYZRGB>::Ptr obs_cloud(
@@ -397,28 +484,36 @@ void LocalPlanner::pub_obs() {
   obs_cloud->clear();
   cloud.clear();  // 清除之前的障碍物点
 
-  float center_x = 0.7;  //0.8
-  float center_y = test_center_y_;
-  // float center_y = 0;
+  float step = 0.05;
+  int obs_interval = 50;
 
-  float radius = 0.2;
-  float step = 0.05;  // 网格步长，越小越密集
+  std::random_device rd;
+  std::mt19937 gen(rd());
+  std::uniform_real_distribution<> radius_dis(0.2, 0.4);  
+  std::uniform_real_distribution<> offset_dis(-0.3, 0.3);  
 
-  // 使用网格方式填充实心圆
-  for (float dx = -radius; dx <= radius; dx += step) {
-    for (float dy = -radius; dy <= radius; dy += step) {
-      if (dx * dx + dy * dy <= radius * radius) {  // 在圆内
-        pcl::PointXYZRGB p;
-        p.x = center_x + dx;
-        p.y = center_y + dy;
-        p.z = 0.0;
-        p.r = r;
-        p.g = g;
-        p.b = b;
-        obs_cloud->push_back(p);
+  int path_size = global_path_.poses.size();
+  for (int i = 50; i < path_size; i += obs_interval) {
+    float center_x = global_path_.poses[i].pose.position.x;
+    float center_y = global_path_.poses[i].pose.position.y + offset_dis(gen);  // y方向加扰动
 
-        PointXYI obs_p(p.x, p.y, 10.0);
-        cloud.push_back(obs_p);
+    float obs_radius = radius_dis(gen);  // 随机 radius 0.2~0.4
+
+    for (float dx = -obs_radius; dx <= obs_radius; dx += step) {
+      for (float dy = -obs_radius; dy <= obs_radius; dy += step) {
+        if (dx * dx + dy * dy <= obs_radius * obs_radius) {
+          pcl::PointXYZRGB p;
+          p.x = center_x + dx;
+          p.y = center_y + dy;
+          p.z = 0.0;
+          p.r = r;
+          p.g = g;
+          p.b = b;
+          obs_cloud->push_back(p);
+
+          PointXYI obs_p(p.x, p.y, 10.0);
+          cloud.push_back(obs_p);
+        }
       }
     }
   }
@@ -429,42 +524,7 @@ void LocalPlanner::pub_obs() {
   obs.header.frame_id = "odom";
   pub_obs_->publish(obs);
 
-  context_data_.plan_edge_follow_params->relative_goal_x_ = 1.0;
-  context_data_.plan_edge_follow_params->relative_goal_y_ = 0.0;
-  context_data_.plan_edge_follow_params->relative_goal_dis_ =
-      hypot(context_data_.plan_edge_follow_params->relative_goal_x_,
-            context_data_.plan_edge_follow_params->relative_goal_y_);
-  context_data_.plan_edge_follow_params->target_direction_ =
-      atan2(context_data_.plan_edge_follow_params->relative_goal_y_,
-            context_data_.plan_edge_follow_params->relative_goal_x_) *
-      180.0 / M_PI;
-
-  // 发布目标点（黄色）
-  pcl::PointCloud<pcl::PointXYZRGB>::Ptr goal_cloud(
-      new pcl::PointCloud<pcl::PointXYZRGB>());
-  const uint8_t goal_r = 255, goal_g = 255, goal_b = 0;  // 黄色
-  pcl::PointXYZRGB goal_p;
-  goal_p.x = context_data_.plan_edge_follow_params->relative_goal_x_;
-  goal_p.y = context_data_.plan_edge_follow_params->relative_goal_y_;
-  goal_p.z = 0.0;
-  goal_p.r = goal_r;
-  goal_p.g = goal_g;
-  goal_p.b = goal_b;
-  goal_cloud->push_back(goal_p);
-
-  sensor_msgs::msg::PointCloud2 goal_msg;
-  pcl::toROSMsg(*goal_cloud, goal_msg);
-  goal_msg.header.stamp = nh_->get_clock()->now();
-  goal_msg.header.frame_id = "odom";
-  pub_goal_->publish(goal_msg);
-
-  // 更新test_center_y_：从-1.0到1.0，每次增加0.2
-  test_center_y_ += 0.2f;
-  if (test_center_y_ > 1.0f) {
-    test_center_y_ = -1.0f;
-  }
-
-  has_cloud_ = true;
+  // has_cloud_ = true;
 }
 #endif
 
@@ -476,4 +536,10 @@ void LocalPlanner::pub_goal() {
   goal_msg.point.y = context_data_.plan_edge_follow_params->static_goal_y_;
   goal_msg.point.z = 0.0;
   pub_static_goal_->publish(goal_msg);
+}
+
+void LocalPlanner::pub_stop() {
+  std_msgs::msg::Int8 stop_msg;
+  stop_msg.data = 1;  // 1 表示停止
+  pub_stop_signal_->publish(stop_msg);
 }

@@ -77,86 +77,84 @@ add_executable(path_follow_exam_node
   src/path_follow.cpp
 )
 
+add_executable(rolling_occupancy_grid_exam_node
+  src/rolling_occupancy_grid_exam_node.cpp
+  src/rolling_occupancy_grid.cpp
+  src/rolling_grid.cpp
+)
+
 # =========================================================
 # Dependencies
 # =========================================================
 
 ament_target_dependencies(grid_map_exam_node
-
   rclcpp
-
   sensor_msgs
   nav_msgs
   geometry_msgs
   visualization_msgs
-
   tf2
   tf2_ros
   tf2_geometry_msgs
   tf2_sensor_msgs
-
   message_filters
-
   pcl_conversions
 )
 
 ament_target_dependencies(local_planner_exam_node
-
   rclcpp
-
   sensor_msgs
   nav_msgs
   geometry_msgs
   visualization_msgs
-
   tf2
   tf2_ros
   tf2_geometry_msgs
   tf2_sensor_msgs
-
   message_filters
-
   pcl_conversions
 )
 
 ament_target_dependencies(global_planner_exam_node
-
   rclcpp
-
   sensor_msgs
   nav_msgs
   geometry_msgs
   visualization_msgs
-
   tf2
   tf2_ros
   tf2_geometry_msgs
   tf2_sensor_msgs
-
   message_filters
-
   pcl_conversions
 )
 
 ament_target_dependencies(path_follow_exam_node
-
   rclcpp
-
   sensor_msgs
   nav_msgs
   geometry_msgs
   visualization_msgs
-
   tf2
   tf2_ros
   tf2_geometry_msgs
   tf2_sensor_msgs
-
   message_filters
-
   pcl_conversions
 )
-
+ament_target_dependencies(rolling_occupancy_grid_exam_node
+  rclcpp
+  sensor_msgs
+  nav_msgs
+  geometry_msgs
+  visualization_msgs
+  tf2
+  tf2_ros
+  tf2_geometry_msgs
+  tf2_sensor_msgs
+  message_filters
+  pcl_conversions
+)
 
 # =========================================================
 # Link libraries
@@ -178,6 +176,9 @@ target_link_libraries(path_follow_exam_node
   ${PCL_LIBRARIES}
 )
 
+target_link_libraries(rolling_occupancy_grid_exam_node
+  ${PCL_LIBRARIES}
+)
 # =========================================================
 # Install launch
 # =========================================================
@@ -197,6 +198,7 @@ install(TARGETS
   local_planner_exam_node
   global_planner_exam_node
   path_follow_exam_node
+  rolling_occupancy_grid_exam_node
   DESTINATION lib/${PROJECT_NAME}/
 )
 

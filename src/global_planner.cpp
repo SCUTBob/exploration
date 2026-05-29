@@ -29,18 +29,45 @@ private:
         q.w = cos(yaw / 2.0);
         return q;
     }
+    // 假设这是你的 Point 结构体
+    struct Point {
+        double x, y, z;
+    };
+
+    // 计算二项式系数 (用于贝塞尔曲线公式)
+    double binomialCoefficient(int n, int k) {
+        if (k < 0 || k > n) return 0;
+        if (k == 0 || k == n) return 1;
+        double res = 1;
+        for (int i = 0; i < k; ++i) {
+            res = res * (n - i) / (i + 1);
+        }
+        return res;
+    }
+
+    // 计算 N 阶贝塞尔曲线上的单点坐标
+    Point bezierPoint(double t, const std::vector<std::pair<double, double>>& controls) {
+        int n = controls.size() - 1;
+        double x = 0.0, y = 0.0;
+        for (int i = 0; i <= n; ++i) {
+            double bernstein = binomialCoefficient(n, i) * std::pow(1 - t, n - i) * std::pow(t, i);
+            x += controls[i].first * bernstein;
+            y += controls[i].second * bernstein;
+        }
+        return {x, y, 0.0};
+    }
 #if 0
     std::vector<Point> generate_custom_path()
     {
         // 定义5个核心顶点
         std::vector<std::pair<double, double>> waypoints = {
             {1.0, 0.0},       // 起点
-            {10.0, 0.0},      // 顶点2
-            {10.0, -10.0},    // 顶点3
-            {-10.0, -10.0},   // 顶点4
-            {-10.0, 10.0},     // 顶点5
-            {10.0,10.0},
-            {10.0,3.0}
+            {23.0, 0.0},      // 顶点2
+            {23.0, -23.0},    // 顶点3
+            {-23.0, -23.0},   // 顶点4
+            {-23.0, 23.0},     // 顶点5
+            {23.0,23.0},
+            {23.0,3.0}
         };
         
         std::vector<Point> path_points;
@@ -61,107 +88,81 @@ private:
         }
         return path_points;
     }
-#endif
-// 假设这是你的 Point 结构体
-struct Point {
-    double x, y, z;
-};
-
-// 计算二项式系数 (用于贝塞尔曲线公式)
-double binomialCoefficient(int n, int k) {
-    if (k < 0 || k > n) return 0;
-    if (k == 0 || k == n) return 1;
-    double res = 1;
-    for (int i = 0; i < k; ++i) {
-        res = res * (n - i) / (i + 1);
-    }
-    return res;
-}
-
-// 计算 N 阶贝塞尔曲线上的单点坐标
-Point bezierPoint(double t, const std::vector<std::pair<double, double>>& controls) {
-    int n = controls.size() - 1;
-    double x = 0.0, y = 0.0;
-    for (int i = 0; i <= n; ++i) {
-        double bernstein = binomialCoefficient(n, i) * std::pow(1 - t, n - i) * std::pow(t, i);
-        x += controls[i].first * bernstein;
-        y += controls[i].second * bernstein;
-    }
-    return {x, y, 0.0};
-}
-
-std::vector<Point> generate_custom_path()
-{
-    std::vector<std::pair<double, double>> waypoints = {
-        {0.0, 0.0},
-        {10.0, 0.0},
-        {10.0, -10.0},
-        {-10.0, -10.0},
-        {-10.0, 10.0},
-        {10.0, 10.0},
-        {10.0, 3.0}
-    };
-
-    std::vector<Point> path_points;
-
-    int steps_per_segment = 50;
-
-    double tension = 0.25;
-
-    for (size_t i = 0; i < waypoints.size() - 1; ++i)
+#else
+    std::vector<Point> generate_custom_path()
     {
-        auto p0 = waypoints[i];
-        auto p3 = waypoints[i + 1];
-
-        auto p_prev = (i == 0) ?
-            p0 :
-            waypoints[i - 1];
-
-        auto p_next = (i >= waypoints.size() - 2) ?
-            p3 :
-            waypoints[i + 2];
-
-        std::vector<std::pair<double, double>> controls(4);
-
-        // 起点终点
-        controls[0] = p0;
-        controls[3] = p3;
-
-        // 控制点1
-        controls[1] = {
-            p0.first + (p3.first - p_prev.first) * tension,
-            p0.second + (p3.second - p_prev.second) * tension
+        std::vector<std::pair<double, double>> waypoints = {
+            {0.0, 0.0},
+            {10.0, 0.0},
+            {10.0, -10.0},
+            {-10.0, -10.0},
+            {-10.0, 10.0},
+            {10.0, 10.0},
+            {10.0, 3.0}
         };
 
-        // 控制点2
-        controls[2] = {
-            p3.first - (p_next.first - p0.first) * tension,
-            p3.second - (p_next.second - p0.second) * tension
-        };
+        std::vector<Point> path_points;
 
-        // 采样
-        for (int j = 0; j < steps_per_segment; ++j)
+        int steps_per_segment = 50;
+
+        double tension = 0.25;
+
+        for (size_t i = 0; i < waypoints.size() - 1; ++i)
         {
-            double t =
-                static_cast<double>(j) / steps_per_segment;
+            auto p0 = waypoints[i];
+            auto p3 = waypoints[i + 1];
 
-            path_points.push_back(
-                bezierPoint(t, controls)
-            );
+            auto p_prev = (i == 0) ?
+                p0 :
+                waypoints[i - 1];
+
+            auto p_next = (i >= waypoints.size() - 2) ?
+                p3 :
+                waypoints[i + 2];
+
+            std::vector<std::pair<double, double>> controls(4);
+
+            // 起点终点
+            controls[0] = p0;
+            controls[3] = p3;
+
+            // 控制点1
+            controls[1] = {
+                p0.first + (p3.first - p_prev.first) * tension,
+                p0.second + (p3.second - p_prev.second) * tension
+            };
+
+            // 控制点2
+            controls[2] = {
+                p3.first - (p_next.first - p0.first) * tension,
+                p3.second - (p_next.second - p0.second) * tension
+            };
+
+            // 采样
+            for (int j = 0; j < steps_per_segment; ++j)
+            {
+                double t =
+                    static_cast<double>(j) / steps_per_segment;
+
+                path_points.push_back(
+                    bezierPoint(t, controls)
+                );
+            }
         }
+
+        // 补最后一个点
+        auto last = waypoints.back();
+
+        path_points.push_back({
+            last.first,
+            last.second,
+            0.0
+        });
+
+        return path_points;
     }
+#endif
 
-    // 补最后一个点
-    auto last = waypoints.back();
-
-    path_points.push_back({
-        last.first,
-        last.second,
-        0.0
-    });
-
-    return path_points;
-}
     void publish_path()
     {
         auto path_msg = nav_msgs::msg::Path();
@@ -193,7 +194,6 @@ std::vector<Point> generate_custom_path()
 
         publisher_->publish(path_msg);
     }
-
 
 
 

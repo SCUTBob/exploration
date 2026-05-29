@@ -45,7 +45,7 @@ double lookAheadDis = 0.3;
 double yawRateGain = 4;
 double stopYawRateGain = 7.5;
 double maxYawRate = 45.0;//45
-double maxSpeed = 0.1;
+double maxSpeed = 0.3;
 double maxAccel = 1.0;
 double switchTimeThre = 1.0;
 double dirDiffThre = 0.1;
@@ -63,7 +63,7 @@ double stopTime = 5.0;
 bool noRotAtStop = false;
 bool noRotAtGoal = true;
 bool autonomyMode = true;
-double autonomySpeed = 0.1;
+double autonomySpeed = 0.3;
 double joyToSpeedDelay = 2.0;
 
 float joySpeed = 0;
@@ -127,10 +127,10 @@ void odomHandler(const nav_msgs::msg::Odometry::ConstSharedPtr odomIn)
 
 void pathHandler(const nav_msgs::msg::Path::ConstSharedPtr pathIn)
 {
-  if (pathInit)
-  {
-    return;
-  }
+  // if (pathInit)
+  // {
+  //   return;
+  // }
   
   int pathSize = pathIn->poses.size();
   path.poses.resize(pathSize);
@@ -196,8 +196,8 @@ int main(int argc, char** argv)
 
   auto subOdom = nh->create_subscription<nav_msgs::msg::Odometry>("/odom", 5, odomHandler);
 
-  // auto subPath = nh->create_subscription<nav_msgs::msg::Path>("/local_path", 5, pathHandler);
-  auto subPath = nh->create_subscription<nav_msgs::msg::Path>("/global_plan", 5, pathHandler);
+  auto subPath = nh->create_subscription<nav_msgs::msg::Path>("/local_path", 5, pathHandler);
+  // auto global_subPath = nh->create_subscription<nav_msgs::msg::Path>("/global_plan", 5, globalpathHandler);
 
 
   auto subJoystick = nh->create_subscription<sensor_msgs::msg::Joy>("/joy", 5, joystickHandler);
