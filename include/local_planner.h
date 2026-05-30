@@ -65,6 +65,7 @@ class LocalPlanner {
   void pub_path(Eigen::Vector3d local_odom_pos);
 
   void pub_obs();
+  void pub_obs(const std::vector<PointXYI>& point_cloud_);
   void pub_res(Eigen::Vector3d local_odom_pos);
   void pub_odom_res(Eigen::Vector3d local_odom_pos);
   void pub_goal();
@@ -78,7 +79,7 @@ class LocalPlanner {
 
   // String
   std::string sub_state_estimation_topic_{"/odom"};
-  std::string sub_point_cloud_topic_{"/point_cloud"};//point_cloud
+  std::string sub_point_cloud_topic_{"/local_map"};//point_cloud
   rclcpp::Node::SharedPtr nh_;
   //ROS timer
   rclcpp::TimerBase::SharedPtr planner_timer_;

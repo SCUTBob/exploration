@@ -28,8 +28,8 @@ LocalPlanner::LocalPlanner(rclcpp::Node::SharedPtr nh) {
 
   planner_timer_ = nh_->create_wall_timer(std::chrono::milliseconds(100),
                                           std::bind(&LocalPlanner::plan, this));
-  vis_timer_ = nh_->create_wall_timer(std::chrono::milliseconds(45),
-                                      std::bind(&LocalPlanner::pub_obs, this));
+  // vis_timer_ = nh_->create_wall_timer(std::chrono::milliseconds(45),
+  //                                     std::bind(&LocalPlanner::pub_obs, this));
   static_goal_sub_ = nh_->create_subscription<geometry_msgs::msg::PoseStamped>(
     "/goal_pose", 1,
     std::bind(&LocalPlanner::StaticgoalHandler, this,
@@ -77,7 +77,8 @@ void LocalPlanner::StateEstimationCallback(
                        state_estimation_msg->pose.pose.position.x,
                        state_estimation_msg->pose.pose.position.y);
 }
-#if 1 
+//raw point cloud
+#if 0
 void LocalPlanner::PointCloudCallback(
     const sensor_msgs::msg::PointCloud2::ConstSharedPtr point_cloud_msg) {
   geometry_msgs::msg::TransformStamped transform_stamped;
@@ -112,24 +113,22 @@ void LocalPlanner::PointCloudCallback(
   has_cloud_ = true;
 }
 #else
+//local map
 void LocalPlanner::PointCloudCallback(
   const sensor_msgs::msg::PointCloud2::ConstSharedPtr point_cloud_msg) {
   auto odom = odom_pos_;
-// Convert to PCL format,已经转换到车体坐标系
-pcl::fromROSMsg(*point_cloud_msg, cloud_);
+  pcl::PointCloud<pcl::PointXYZRGB> cloud;
+pcl::fromROSMsg(*point_cloud_msg, cloud);
 std::lock_guard<std::mutex> lock(point_cloud_mutex_);
 auto& point_cloud_ = context_data_.plan_edge_follow_params->point_cloud_;
 point_cloud_.clear();  // 清除之前的障碍物点
-for (const auto& point : cloud_) {
+for (const auto& point : cloud) {
   float dx = point.x - odom[0];
   float dy = point.y - odom[1];
   float r_x =  dx * cos(odom[2]) + dy * sin(odom[2]);
   float r_y = -dx * sin(odom[2]) + dy * cos(odom[2]);
-  // float r_x =  cos(odom[2])*point.x + sin(odom[2])*point.y - odom[0]*cos(odom[2])-odom[1]*sin(odom[2]);
-  // float r_y =  sin(odom[2])*point.x + cos(odom[2])*point.y + odom[0]*sin(odom[2])-odom[1]*cos(odom[2]);
   float dis = hypot(r_x,r_y);
-  // std::cout << "dis" << dis << std::endl;
-  if (dis<= 2) {
+  if (dis<= 3.5 && point.r == 255) {
     PointXYI filtered_point;
     filtered_point.x = r_x;
     filtered_point.y = r_y;
@@ -137,8 +136,8 @@ for (const auto& point : cloud_) {
     point_cloud_.push_back(filtered_point);
   }
 }
-// std::cout << "point_cloud size:" << cloud_.size() << std::endl;
 has_cloud_ = true;
+pub_obs(point_cloud_);
 }
 #endif
 
@@ -474,7 +473,6 @@ void LocalPlanner::pub_local_path() {
   pub_local_path_->publish(local_path);
 }
 
-#if 1
 void LocalPlanner::pub_obs() {
   auto& cloud = context_data_.plan_edge_follow_params->point_cloud_;
   pcl::PointCloud<pcl::PointXYZRGB>::Ptr obs_cloud(
@@ -526,7 +524,38 @@ void LocalPlanner::pub_obs() {
 
   // has_cloud_ = true;
 }
-#endif
+
+void LocalPlanner::pub_obs( const std::vector<PointXYI>& point_cloud_) {
+  pcl::PointCloud<pcl::PointXYZRGB>::Ptr obs_cloud(
+      new pcl::PointCloud<pcl::PointXYZRGB>());
+  obs_cloud->clear();
+
+  auto odom = odom_pos_;
+  float cos_t = cos(odom[2]);
+  float sin_t = sin(odom[2]);
+
+  for (const auto& p : point_cloud_) {
+    // 局部坐标 → odom 坐标
+    float gx = p.x * cos_t - p.y * sin_t + odom[0];
+    float gy = p.x * sin_t + p.y * cos_t + odom[1];
+
+    pcl::PointXYZRGB pt;
+    pt.x = gx;
+    pt.y = gy;
+    pt.z = 0.0;
+    pt.r = 255;
+    pt.g = 0;
+    pt.b = 0;
+    obs_cloud->push_back(pt);
+  }
+
+  sensor_msgs::msg::PointCloud2 obs;
+  pcl::toROSMsg(*obs_cloud, obs);
+  obs.header.stamp = nh_->get_clock()->now();
+  obs.header.frame_id = "odom";
+  pub_obs_->publish(obs);
+}
+
 
 void LocalPlanner::pub_goal() {
   geometry_msgs::msg::PointStamped goal_msg;

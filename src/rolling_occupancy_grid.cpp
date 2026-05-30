@@ -123,7 +123,7 @@ bool RollingOccupancyGrid::UpdateRobotPosition(
                           diff(i) / (rollover_step_size_(i) * resolution_(i)))
                     : -1;
   }
-  std::cout << "robot_grid_sub" << robot_grid_sub.transpose()<<std::endl;
+  // std::cout << "robot_grid_sub" << robot_grid_sub.transpose()<<std::endl;
   Eigen::Vector3i sub_diff = Eigen::Vector3i::Zero();
   for (int i = 0; i < dimension_; i++) {
     sub_diff(i) =
@@ -135,7 +135,7 @@ bool RollingOccupancyGrid::UpdateRobotPosition(
   if (sub_diff.x() == 0 && sub_diff.y() == 0 && sub_diff.z() == 0) {
     return false;
   }
-  std::cout << "sub_diff" << sub_diff.transpose()<<std::endl;
+  // std::cout << "sub_diff" << sub_diff.transpose()<<std::endl;
 
   Eigen::Vector3i rollover_step(0, 0, 0);
   //根据rollover_step_size_计算运动偏移格子数，目前设置为1，不影响
@@ -146,7 +146,7 @@ bool RollingOccupancyGrid::UpdateRobotPosition(
                                  std::abs(sub_diff(i))
                            : 0;
   }
-  std::cout << "rollover_step" << rollover_step.transpose()<<std::endl;
+  // std::cout << "rollover_step" << rollover_step.transpose()<<std::endl;
 
   std::vector<int> rolled_out_grid_indices;
   rolling_grid_->GetRolledOutIndices(rollover_step, rolled_out_grid_indices);
@@ -199,6 +199,10 @@ void RollingOccupancyGrid::UpdateOccupancy(
   }
   updated_grid_indices_.clear();
   for (const auto& point : cloud.points) {
+    if (point.z <= 0.5 )
+    {
+      continue;
+    }
     Eigen::Vector3i sub =
         occupancy_array_->Pos2Sub(Eigen::Vector3d(point.x, point.y, point.z));
     if (occupancy_array_->InRange(sub)) {
@@ -324,7 +328,8 @@ void RollingOccupancyGrid::GetVisualizationCloud(
   for (int i = 0; i < cell_number; i++) {
     int array_ind = rolling_grid_->GetArrayInd(i);
     if (occupancy_array_->GetCellValue(array_ind) == CellState::OCCUPIED ||
-        occupancy_array_->GetCellValue(array_ind) == CellState::FREE) {
+        occupancy_array_->GetCellValue(array_ind) == CellState::FREE||
+        occupancy_array_->GetCellValue(array_ind) == CellState::UNKNOWN) {
       Eigen::Vector3d position = occupancy_array_->Ind2Pos(i);
       pcl::PointXYZI point;
       point.x = position.x();
